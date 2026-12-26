@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A real-time puzzle progress tracker and probability calculator.">
+  <title>Puzzle Journey Tracker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Puzzle Journey Tracker home">
+        <span class="brand-mark" aria-hidden="true">✦</span>
+        <span><strong>Puzzle Journey</strong><small>Tracker</small></span>
+      </a>
+      <div class="header-actions">
+        <button class="button button-ghost" id="exportBtn" type="button">Export JSON</button>
+        <button class="button button-ghost" id="importBtn" type="button">Import JSON</button>
+        <input id="importFile" type="file" accept="application/json,.json" hidden>
+        <button class="button button-danger" id="resetBtn" type="button">Reset</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="container page-shell">
+    <section class="hero" aria-labelledby="pageTitle">
+      <div>
+        <p class="eyebrow">EVENT COMMAND CENTER</p>
+        <h1 id="pageTitle">Make every piece count.</h1>
+        <p class="hero-copy">Track your puzzle journey, record daily rewards, and see the exact odds of finishing before time runs out.</p>
+      </div>
+      <div class="hero-badge"><span class="status-dot"></span><span id="saveStatus">Saved locally</span></div>
+    </section>
+
+    <section class="dashboard-grid" aria-label="Progress dashboard">
+      <article class="card completion-card">
+        <div class="card-heading"><div><p class="label">OVERALL COMPLETION</p><h2 id="completionPercent">0%</h2></div><span class="icon-bubble green">↗</span></div>
+        <div class="progress-track large"><div class="progress-fill green-fill" id="overallProgress"></div></div>
+        <div class="metric-row"><span id="completedPieces">0 of 0 pieces</span><strong id="remainingPieces">0 remaining</strong></div>
+      </article>
+      <article class="card probability-card">
+        <div class="card-heading"><div><p class="label">ESTIMATED FINISH ODDS</p><h2 id="probabilityPercent">0%</h2></div><span class="icon-bubble purple">◌</span></div>
+        <div class="probability-caption" id="probabilityCaption">Based on current projection</div>
+        <div class="metric-row"><span>Most likely duplicates</span><strong id="mostLikelyDuplicates">—</strong></div>
+      </article>
+      <article class="card stat-card"><span class="icon-bubble blue">◷</span><p class="label">LESSON OPPORTUNITIES</p><strong id="lessonOpportunities">0</strong><span class="muted" id="lessonOpportunityDetail">0 days × 0/day</span></article>
+      <article class="card stat-card"><span class="icon-bubble orange">▣</span><p class="label">PUZZLES FINISHED</p><strong id="puzzleCount">0 / 0</strong><span class="muted" id="puzzleCountDetail">0 incomplete</span></article>
+      <article class="card stat-card"><span class="icon-bubble gold">◇</span><p class="label">DUPLICATE INVENTORY</p><strong id="duplicateInventory">0</strong><span class="muted" id="duplicateProgressText">0 of 0 to guarantee</span></article>
+      <article class="card stat-card"><span class="icon-bubble teal">⌛</span><p class="label">DAYS REMAINING</p><strong id="daysRemaining">0</strong><span class="muted" id="eventDurationDetail">of 0-day event</span></article>
+    </section>
+
+    <section class="content-grid">
+      <div class="main-column">
+        <section class="panel" aria-labelledby="puzzlesTitle">
+          <div class="section-heading"><div><p class="eyebrow">YOUR COLLECTION</p><h2 id="puzzlesTitle">Puzzle progress</h2></div><button class="button button-primary" id="addPuzzleBtn" type="button">+ Add puzzle</button></div>
+          <p class="section-intro">Normal and guaranteed rewards automatically fill incomplete puzzles from top to bottom.</p>
+          <div id="puzzleList" class="puzzle-list"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="dailyTitle">
+          <div class="section-heading"><div><p class="eyebrow">DAILY REPORTING</p><h2 id="dailyTitle">Reward history</h2></div></div>
+          <form id="dailyForm" class="daily-form" novalidate>
+            <div class="form-field"><label for="reportDate">Date</label><input id="reportDate" type="date" required></div>
+            <div class="form-field"><label for="reportLessons">Lessons completed</label><input id="reportLessons" type="number" min="0" step="1" inputmode="numeric" required></div>
+            <div class="form-field"><label for="reportDuplicates">Duplicate rewards</label><input id="reportDuplicates" type="number" min="0" step="1" inputmode="numeric" required></div>
+            <button class="button button-primary form-submit" id="dailySubmit" type="submit">Save report</button>
+            <button class="button button-ghost form-submit hidden" id="cancelEditBtn" type="button">Cancel edit</button>
+          </form>
+          <p class="form-hint" id="dailyHint">A day can only be reported once. Edit the existing row to correct it.</p>
+          <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Lessons</th><th>Duplicates</th><th>Normal new</th><th>Guaranteed</th><th>Total new</th><th></th></tr></thead><tbody id="historyBody"></tbody></table></div>
+          <div id="emptyHistory" class="empty-state">No daily reports yet. Add your first report above.</div>
+        </section>
+
+        <section class="panel" aria-labelledby="scenarioTitle">
+          <div class="section-heading"><div><p class="eyebrow">EXACT BINOMIAL MODEL</p><h2 id="scenarioTitle">Scenario analysis</h2></div><span class="formula-chip">P(D = k) = C(n,k) p<sup>k</sup> (1−p)<sup>n−k</sup></span></div>
+          <p class="section-intro">Each row is an exact future duplicate outcome. Guaranteed pieces come from the inventory after that outcome, in groups of the configured threshold.</p>
+          <div class="scenario-summary" id="scenarioSummary"></div>
+          <div class="table-wrap scenario-table-wrap"><table class="data-table scenario-table"><thead><tr><th>Duplicates</th><th>Probability</th><th>Normal new</th><th>Guaranteed</th><th>Total new</th><th>Remaining</th><th>Result</th></tr></thead><tbody id="scenarioBody"></tbody></table></div>
+          <div class="assumption-box"><strong>Model assumptions</strong><span>Every remaining lesson produces one reward; duplicate status is independent with the selected probability; duplicate conversion is applied to the existing inventory plus future duplicates; new pieces are capped at the pieces still needed.</span></div>
+        </section>
+      </div>
+
+      <aside class="side-column">
+        <section class="panel settings-panel" aria-labelledby="settingsTitle">
+          <div class="section-heading"><div><p class="eyebrow">RULES &amp; TIME</p><h2 id="settingsTitle">Event settings</h2></div></div>
+          <div class="settings-grid">
+            <div class="form-field"><label for="eventDuration">Event duration (days)</label><input id="eventDuration" type="number" min="1" max="3650" step="1"></div>
+            <div class="form-field"><label for="remainingDays">Remaining days</label><input id="remainingDays" type="number" min="0" max="3650" step="1"></div>
+            <div class="form-field"><label for="lessonsPerDay">Max lessons / day</label><input id="lessonsPerDay" type="number" min="0" max="1000" step="1"></div>
+            <div class="form-field"><label for="piecesPerPuzzle">Pieces / puzzle</label><input id="piecesPerPuzzle" type="number" min="1" max="1000" step="1"></div>
+            <div class="form-field"><label for="duplicateThreshold">Duplicate threshold</label><input id="duplicateThreshold" type="number" min="1" max="10000" step="1"></div>
+            <div class="form-field"><label for="duplicateProbability">Duplicate probability <output id="duplicateProbabilityValue">50%</output></label><input id="duplicateProbability" type="range" min="0" max="100" step="1"></div>
+          </div>
+          <p class="form-hint">Changing rules recalculates the model and preserves your puzzle progress and history.</p>
+        </section>
+
+        <section class="panel simulator-panel" aria-labelledby="simulatorTitle">
+          <div class="section-heading"><div><p class="eyebrow">WHAT-IF SIMULATOR</p><h2 id="simulatorTitle">Try a projection</h2></div></div>
+          <p class="section-intro">These controls change the live projection without changing recorded puzzle pieces or daily history.</p>
+          <div class="form-field"><label for="simProbability">Duplicate probability <output id="simProbabilityValue">50%</output></label><input id="simProbability" type="range" min="0" max="100" step="1"></div>
+          <div class="sim-grid">
+            <div class="form-field"><label for="simLessonsPerDay">Lessons / day</label><input id="simLessonsPerDay" type="number" min="0" max="1000" step="1"></div>
+            <div class="form-field"><label for="simDays">Remaining days</label><input id="simDays" type="number" min="0" max="3650" step="1"></div>
+            <div class="form-field"><label for="simInventory">Duplicate inventory</label><input id="simInventory" type="number" min="0" max="1000000" step="1"></div>
+            <div class="form-field"><label for="simRemainingPieces">Pieces still needed</label><input id="simRemainingPieces" type="number" min="0" max="1000000" step="1"></div>
+          </div>
+          <button class="button button-ghost full-width" id="resetSimulationBtn" type="button">Use tracker values</button>
+          <div class="projection-callout"><span>Expected new pieces</span><strong id="expectedNewPieces">0</strong><span>Expected pieces remaining</span><strong id="expectedRemainingPieces">0</strong></div>
+        </section>
+
+        <section class="panel comparison-panel" aria-labelledby="comparisonTitle">
+          <div class="section-heading"><div><p class="eyebrow">PROBABILITY SENSITIVITY</p><h2 id="comparisonTitle">Compare probabilities</h2></div></div>
+          <div id="comparisonList" class="comparison-list"></div>
+        </section>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="site-footer"><div class="container"><span>Puzzle Journey Tracker</span><span>All calculations run locally in your browser.</span></div></footer>
+  <script src="app.js"></script>
+</body>
+</html>
