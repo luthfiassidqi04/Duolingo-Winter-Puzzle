@@ -38,6 +38,7 @@
         <div class="card-heading"><div><p class="label">OVERALL COMPLETION</p><h2 id="completionPercent">0%</h2></div><span class="icon-bubble green">↗</span></div>
         <div class="progress-track large"><div class="progress-fill green-fill" id="overallProgress"></div></div>
         <div class="metric-row"><span id="completedPieces">0 of 0 pieces</span><strong id="remainingPieces">0 remaining</strong></div>
+        <div class="pending-line hidden" id="pendingLine"><span class="pending-chip" id="pendingCount">0 pending</span><span>unassigned pieces</span><button class="link-button" id="pendingAssignBtn" type="button">Assign</button></div>
       </article>
       <article class="card probability-card">
         <div class="card-heading"><div><p class="label">ESTIMATED FINISH ODDS</p><h2 id="probabilityPercent">0%</h2></div><span class="icon-bubble purple">◌</span></div>
@@ -54,7 +55,7 @@
       <div class="main-column">
         <section class="panel" aria-labelledby="puzzlesTitle">
           <div class="section-heading"><div><p class="eyebrow">YOUR COLLECTION</p><h2 id="puzzlesTitle">Puzzle progress</h2></div><button class="button button-primary" id="addPuzzleBtn" type="button">+ Add puzzle</button></div>
-          <p class="section-intro">Normal and guaranteed rewards automatically fill incomplete puzzles from top to bottom.</p>
+          <p class="section-intro">Pieces earned from daily reports wait in Piece assignment below until you choose a puzzle. Use the pencil to rename a puzzle.</p>
           <div id="puzzleList" class="puzzle-list"></div>
         </section>
 
@@ -68,8 +69,14 @@
             <button class="button button-ghost form-submit hidden" id="cancelEditBtn" type="button">Cancel edit</button>
           </form>
           <p class="form-hint" id="dailyHint">A day can only be reported once. Edit the existing row to correct it.</p>
-          <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Lessons</th><th>Duplicates</th><th>Normal new</th><th>Guaranteed</th><th>Total new</th><th></th></tr></thead><tbody id="historyBody"></tbody></table></div>
+          <div class="table-wrap"><table class="data-table history-table"><thead><tr><th>Date</th><th>Lessons</th><th>Duplicates</th><th>Normal new</th><th>Guaranteed</th><th>Total new</th><th>Assigned to</th><th></th></tr></thead><tbody id="historyBody"></tbody></table></div>
           <div id="emptyHistory" class="empty-state">No daily reports yet. Add your first report above.</div>
+        </section>
+
+        <section class="panel assignment-panel hidden" id="assignmentPanel" aria-labelledby="assignmentTitle">
+          <div class="section-heading"><div><p class="eyebrow">PIECE ASSIGNMENT</p><h2 id="assignmentTitle">Assign your new pieces</h2></div><span class="pending-chip" id="assignmentPendingChip">0 pending</span></div>
+          <p class="section-intro">Choose which incomplete puzzle receives each earned piece. Pieces you leave unassigned stay pending until you place them.</p>
+          <div id="assignmentBody" class="assignment-body"></div>
         </section>
 
         <section class="panel" aria-labelledby="scenarioTitle">
@@ -77,7 +84,7 @@
           <p class="section-intro">Each row is an exact future duplicate outcome. Guaranteed pieces come from the inventory after that outcome, in groups of the configured threshold.</p>
           <div class="scenario-summary" id="scenarioSummary"></div>
           <div class="table-wrap scenario-table-wrap"><table class="data-table scenario-table"><thead><tr><th>Duplicates</th><th>Probability</th><th>Normal new</th><th>Guaranteed</th><th>Total new</th><th>Remaining</th><th>Result</th></tr></thead><tbody id="scenarioBody"></tbody></table></div>
-          <div class="assumption-box"><strong>Model assumptions</strong><span>Every remaining lesson produces one reward; duplicate status is independent with the selected probability; duplicate conversion is applied to the existing inventory plus future duplicates; new pieces are capped at the pieces still needed.</span></div>
+          <div class="assumption-box"><strong>Model assumptions</strong><span>Every remaining lesson produces one reward; duplicate status is independent with the selected probability; duplicate conversion is applied to the existing inventory plus future duplicates; pending unassigned pieces reduce the pieces still needed once and are never counted as future rewards; new pieces are capped at the pieces still needed.</span></div>
         </section>
       </div>
 
@@ -106,6 +113,7 @@
             <div class="form-field"><label for="simRemainingPieces">Pieces still needed</label><input id="simRemainingPieces" type="number" min="0" max="1000000" step="1"></div>
           </div>
           <button class="button button-ghost full-width" id="resetSimulationBtn" type="button">Use tracker values</button>
+          <p class="form-hint hidden" id="simPendingNote"></p>
           <div class="projection-callout"><span>Expected new pieces</span><strong id="expectedNewPieces">0</strong><span>Expected pieces remaining</span><strong id="expectedRemainingPieces">0</strong></div>
         </section>
 

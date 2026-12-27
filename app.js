@@ -18,7 +18,7 @@
     duplicateProbability: 0.5
   };
   const state = loadState();
-  state.editingDate = null;
+  resetUiState();
   state.derived = recompute();
 
   const $ = (id) => document.getElementById(id);
@@ -31,7 +31,9 @@
     expectedNewPieces: $('expectedNewPieces'), expectedRemainingPieces: $('expectedRemainingPieces'), saveStatus: $('saveStatus'), dailyHint: $('dailyHint'), dailySubmit: $('dailySubmit'), cancelEditBtn: $('cancelEditBtn'),
     reportDate: $('reportDate'), reportLessons: $('reportLessons'), reportDuplicates: $('reportDuplicates'), eventDuration: $('eventDuration'), remainingDays: $('remainingDays'),
     lessonsPerDay: $('lessonsPerDay'), piecesPerPuzzle: $('piecesPerPuzzle'), duplicateThreshold: $('duplicateThreshold'), duplicateProbability: $('duplicateProbability'), duplicateProbabilityValue: $('duplicateProbabilityValue'),
-    simProbability: $('simProbability'), simProbabilityValue: $('simProbabilityValue'), simLessonsPerDay: $('simLessonsPerDay'), simDays: $('simDays'), simInventory: $('simInventory'), simRemainingPieces: $('simRemainingPieces')
+    simProbability: $('simProbability'), simProbabilityValue: $('simProbabilityValue'), simLessonsPerDay: $('simLessonsPerDay'), simDays: $('simDays'), simInventory: $('simInventory'), simRemainingPieces: $('simRemainingPieces'),
+    pendingLine: $('pendingLine'), pendingCount: $('pendingCount'), pendingAssignBtn: $('pendingAssignBtn'), simPendingNote: $('simPendingNote'),
+    assignmentPanel: $('assignmentPanel'), assignmentBody: $('assignmentBody'), assignmentPendingChip: $('assignmentPendingChip')
   };
 
   initialize();
@@ -59,7 +61,11 @@
 
     els.puzzleList.addEventListener('change', handlePuzzleChange);
     els.puzzleList.addEventListener('click', handlePuzzleClick);
+    els.puzzleList.addEventListener('input', handlePuzzleInput);
+    els.puzzleList.addEventListener('keydown', handlePuzzleKeydown);
     els.historyBody.addEventListener('click', handleHistoryClick);
+    els.assignmentBody.addEventListener('click', handleAssignmentClick);
+    els.pendingAssignBtn.addEventListener('click', scrollToAssignment);
   }
 
   function refresh() {
@@ -73,6 +79,7 @@
     renderDashboard();
     renderPuzzles();
     renderHistory();
+    renderAssignment();
     renderSettings();
     renderSimulator();
     renderScenarios();
@@ -84,18 +91,23 @@
     const projection = getProjectionInputs();
     const actualPercent = d.requiredPieces ? (d.completedPieces / d.requiredPieces) * 100 : 100;
     const opportunities = projection.days * projection.lessonsPerDay;
-    const model = calculateModel(opportunities, projection.probability, projection.inventory, projection.remainingPieces, state.settings.duplicateThreshold);
+    const model = calculateModel(opportunities, projection.probability, projection.inventory, projection.remainingPieces, state.settings.duplicateThreshold, d.pendingPieces);
+    const incompleteNames = d.puzzles.filter((puzzle) => puzzle.pieces < targetForPuzzle(puzzle)).map((puzzle) => puzzle.name);
+    const caption = state.projection ? 'What-if projection is active' : 'Based on current tracker values';
     els.completionPercent.textContent = formatPercentValue(actualPercent, 0);
     els.overallProgress.style.width = `${Math.min(100, actualPercent)}%`;
     els.completedPieces.textContent = `${formatNumber(d.completedPieces)} of ${formatNumber(d.requiredPieces)} pieces`;
     els.remainingPieces.textContent = `${formatNumber(d.remainingPieces)} remaining`;
+    els.pendingLine.classList.toggle('hidden', d.pendingPieces === 0);
+    els.pendingCount.textContent = `${formatNumber(d.pendingPieces)} pending`;
     els.probabilityPercent.textContent = formatPercent(model.completionProbability);
-    els.probabilityCaption.textContent = state.projection ? 'What-if projection is active' : 'Based on current tracker values';
+    els.probabilityCaption.textContent = d.pendingPieces ? `${caption} · ${formatNumber(d.pendingPieces)} pending counted` : caption;
     els.mostLikelyDuplicates.textContent = `${formatNumber(model.mostLikely)} duplicate${model.mostLikely === 1 ? '' : 's'}`;
     els.lessonOpportunities.textContent = formatNumber(opportunities);
     els.lessonOpportunityDetail.textContent = `${formatNumber(projection.days)} days × ${formatNumber(projection.lessonsPerDay)}/day`;
     els.puzzleCount.textContent = `${d.completedPuzzles} / ${state.basePuzzles.length}`;
-    els.puzzleCountDetail.textContent = `${d.incompletePuzzles} incomplete`;
+    els.puzzleCountDetail.textContent = incompleteNames.length ? `${d.incompletePuzzles} incomplete · ${incompleteNames.join(', ')}` : 'All complete';
+    els.puzzleCountDetail.title = incompleteNames.join(', ');
     els.duplicateInventory.textContent = formatNumber(projection.inventory);
     const threshold = state.settings.duplicateThreshold;
     els.duplicateProgressText.textContent = `${formatNumber(projection.inventory % threshold)} of ${formatNumber(threshold)} to guarantee`;
@@ -104,27 +116,85 @@
   }
 
   function renderPuzzles() {
-    const targetFor = (puzzle) => Math.max(state.settings.piecesPerPuzzle, puzzle.pieces);
     els.puzzleList.innerHTML = state.derived.puzzles.map((puzzle) => {
-      const target = targetFor(puzzle);
+      const target = targetForPuzzle(puzzle);
       const percent = target ? Math.min(100, puzzle.pieces / target * 100) : 100;
       const done = puzzle.pieces >= target;
-      return `<div class="puzzle-row" data-id="${escapeHtml(puzzle.id)}">
-        <div class="puzzle-name"><span class="puzzle-status ${done ? 'done' : ''}"></span><span>${escapeHtml(puzzle.name)}</span></div>
+      const id = escapeHtml(puzzle.id);
+      const status = `<span class="puzzle-status ${done ? 'done' : ''}"></span>`;
+      const renaming = state.renamingId === puzzle.id;
+      const nameCell = renaming
+        ? `<div class="puzzle-name editing">${status}<input class="puzzle-rename-input${state.renameError ? ' invalid' : ''}" data-id="${id}" type="text" maxlength="60" value="${escapeHtml(state.renameDraft)}" aria-label="Puzzle name" aria-invalid="${state.renameError ? 'true' : 'false'}"><button class="icon-button save" data-action="save-rename" data-id="${id}" type="button" aria-label="Save puzzle name">✓</button><button class="icon-button" data-action="cancel-rename" data-id="${id}" type="button" aria-label="Cancel rename">✕</button></div>${state.renameError ? `<p class="rename-error">${escapeHtml(state.renameError)}</p>` : ''}`
+        : `<div class="puzzle-name">${status}<span class="puzzle-title" title="${escapeHtml(puzzle.name)}">${escapeHtml(puzzle.name)}</span><button class="icon-button rename" data-action="start-rename" data-id="${id}" type="button" aria-label="Rename ${escapeHtml(puzzle.name)}" title="Rename puzzle">✎</button></div>`;
+      return `<div class="puzzle-row${renaming ? ' editing' : ''}" data-id="${id}">
+        <div class="puzzle-name-cell">${nameCell}</div>
         <div class="puzzle-bar"><div class="progress-track"><div class="progress-fill green-fill" style="width:${percent}%"></div></div></div>
-        <div class="puzzle-bar-label"><input class="puzzle-pieces" data-id="${escapeHtml(puzzle.id)}" type="number" min="0" max="1000000" step="1" value="${puzzle.pieces}" aria-label="Pieces completed for ${escapeHtml(puzzle.name)}"> / ${target}</div>
-        <div class="puzzle-actions"><button class="icon-button delete" data-action="delete-puzzle" data-id="${escapeHtml(puzzle.id)}" type="button" aria-label="Remove ${escapeHtml(puzzle.name)}">×</button></div>
+        <div class="puzzle-bar-label"><input class="puzzle-pieces" data-id="${id}" type="number" min="0" max="1000000" step="1" value="${puzzle.pieces}" aria-label="Pieces completed for ${escapeHtml(puzzle.name)}"> / ${target}</div>
+        <div class="puzzle-actions"><button class="icon-button delete" data-action="delete-puzzle" data-id="${id}" type="button" aria-label="Remove ${escapeHtml(puzzle.name)}">×</button></div>
       </div>`;
     }).join('');
   }
 
   function renderHistory() {
-    const records = [...state.dailyRecords].sort((a, b) => b.date.localeCompare(a.date));
-    els.emptyHistory.classList.toggle('hidden', records.length > 0);
-    els.historyBody.innerHTML = records.map((record) => `<tr>
-      <td class="table-number">${formatDate(record.date)}</td><td>${record.lessons}</td><td>${record.duplicates}</td><td>${record.normalNew}</td><td>${record.guaranteedNew}</td><td class="table-number">${record.totalNew}</td>
-      <td><button class="history-edit" data-action="edit-record" data-date="${record.date}" type="button">Edit</button></td>
-    </tr>`).join('');
+    const views = [...state.derived.recordViews].sort((a, b) => b.date.localeCompare(a.date));
+    els.emptyHistory.classList.toggle('hidden', views.length > 0);
+    els.historyBody.innerHTML = views.map((view) => {
+      const applied = view.slots.filter((slot) => slot.applied).map((slot) => escapeHtml(puzzleName(slot.puzzleId)));
+      const assigned = view.totalNew === 0
+        ? '<span class="muted">—</span>'
+        : `${applied.length ? `<span class="assigned-names">${applied.join(', ')}</span>` : ''}${view.pendingNew ? `<span class="pending-chip">${view.pendingNew} pending</span>` : ''}`;
+      const date = escapeHtml(view.date);
+      return `<tr>
+        <td class="table-number">${formatDate(view.date)}</td><td>${view.lessons}</td><td>${view.duplicates}</td><td>${view.normalNew}</td><td>${view.guaranteedNew}</td><td class="table-number">${view.totalNew}</td>
+        <td class="assigned-cell">${assigned}</td>
+        <td class="history-actions"><button class="history-edit" data-action="edit-record" data-date="${date}" type="button">Edit</button>${view.totalNew ? `<button class="history-edit" data-action="assign-record" data-date="${date}" type="button">Assign</button>` : ''}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  function renderAssignment() {
+    const d = state.derived;
+    const groups = d.recordViews.filter((view) => view.pendingNew > 0 || view.date === state.assigningDate).sort((a, b) => b.date.localeCompare(a.date));
+    els.assignmentPanel.classList.toggle('hidden', groups.length === 0);
+    els.assignmentPendingChip.textContent = `${formatNumber(d.pendingPieces)} pending`;
+    els.assignmentBody.innerHTML = groups.map(renderAssignmentGroup).join('');
+  }
+
+  function renderAssignmentGroup(view) {
+    const date = escapeHtml(view.date);
+    const rewards = [];
+    if (view.normalNew) rewards.push(`<span class="reward-tag normal">${view.normalNew} normal</span>`);
+    if (view.guaranteedNew) rewards.push(`<span class="reward-tag guaranteed">${view.guaranteedNew} guaranteed</span>`);
+    const status = view.pendingNew ? `<span class="pending-chip">${view.pendingNew} pending</span>` : '<span class="assigned-chip">All assigned</span>';
+    const actions = `${view.pendingNew ? `<button class="button button-ghost" data-action="auto-assign" data-date="${date}" type="button">Auto-assign pending</button>` : ''}${view.date === state.assigningDate ? `<button class="button button-ghost" data-action="close-assign" data-date="${date}" type="button">Done</button>` : ''}`;
+    const slots = view.slots.map((slot) => {
+      const label = slot.applied ? `Assigned to ${puzzleName(slot.puzzleId)} · now ${slot.after.pieces}/${slot.after.target}`
+        : slot.blocked === 'full' ? `Pending · ${puzzleName(slot.puzzleId)} is full`
+        : slot.blocked === 'missing' ? 'Pending · that puzzle was removed'
+        : 'Pending · choose a puzzle';
+      const options = slot.options.map((option) => {
+        const selected = slot.applied && slot.puzzleId === option.id;
+        const blocked = !slot.applied && slot.puzzleId === option.id;
+        const percent = option.target ? Math.min(100, option.pieces / option.target * 100) : 100;
+        return `<button class="puzzle-option${selected ? ' selected' : ''}${blocked ? ' blocked' : ''}" type="button" data-action="assign-slot" data-date="${date}" data-slot="${slot.index}" data-puzzle-id="${escapeHtml(option.id)}" aria-pressed="${selected}"${option.full ? ' disabled' : ''}>
+          <span class="puzzle-option-name">${escapeHtml(option.name)}</span>
+          <span class="puzzle-option-bar"><span class="progress-track"><span class="progress-fill green-fill" style="width:${percent}%"></span></span></span>
+          <span class="puzzle-option-meta">${option.pieces}/${option.target} · ${option.full ? 'Complete' : `${option.remaining} left`}</span>
+        </button>`;
+      }).join('');
+      const pendingOption = `<button class="puzzle-option pending-option${slot.applied ? '' : ' selected'}" type="button" data-action="unassign-slot" data-date="${date}" data-slot="${slot.index}" aria-pressed="${!slot.applied}">
+          <span class="puzzle-option-name">Leave pending</span>
+          <span class="puzzle-option-meta">Assign this piece later</span>
+        </button>`;
+      return `<li class="slot ${slot.applied ? 'assigned' : 'pending'}">
+        <div class="slot-head"><span class="slot-label">Piece ${slot.index + 1}</span><span class="reward-tag ${slot.kind}">${slot.kind === 'normal' ? 'Normal reward' : 'Guaranteed reward'}</span><span class="slot-state">${escapeHtml(label)}</span></div>
+        <div class="slot-options">${options}${pendingOption}</div>
+      </li>`;
+    }).join('');
+    return `<div class="assign-group" data-date="${date}">
+      <div class="assign-group-head"><div class="assign-group-title"><strong>${formatDate(view.date)}</strong>${rewards.join('')}</div><div class="assign-group-actions">${status}${actions}</div></div>
+      <ol class="slot-list${view.slots.length > 6 ? ' scrollable' : ''}">${slots}</ol>
+    </div>`;
   }
 
   function renderSettings() {
@@ -145,12 +215,15 @@
     els.simDays.value = projection.days;
     els.simInventory.value = projection.inventory;
     els.simRemainingPieces.value = projection.remainingPieces;
+    const pending = state.derived.pendingPieces;
+    els.simPendingNote.classList.toggle('hidden', pending === 0);
+    els.simPendingNote.textContent = `Pending unassigned pieces: ${formatNumber(pending)} → pieces still needed after pending: ${formatNumber(Math.max(0, projection.remainingPieces - pending))}`;
   }
 
   function renderScenarios() {
     const projection = getProjectionInputs();
     const n = projection.days * projection.lessonsPerDay;
-    const model = calculateModel(n, projection.probability, projection.inventory, projection.remainingPieces, state.settings.duplicateThreshold);
+    const model = calculateModel(n, projection.probability, projection.inventory, projection.remainingPieces, state.settings.duplicateThreshold, state.derived.pendingPieces);
     const rows = model.scenarios;
     els.scenarioSummary.innerHTML = `
       <div class="summary-item"><span>Most likely outcome</span><strong>${formatNumber(model.mostLikely)} duplicates</strong></div>
@@ -174,7 +247,7 @@
     const n = projection.days * projection.lessonsPerDay;
     const probabilities = [.2, .3, .4, .5, .6];
     els.comparisonList.innerHTML = probabilities.map((probability) => {
-      const model = calculateModel(n, probability, projection.inventory, projection.remainingPieces, state.settings.duplicateThreshold);
+      const model = calculateModel(n, probability, projection.inventory, projection.remainingPieces, state.settings.duplicateThreshold, state.derived.pendingPieces);
       const percent = model.completionProbability * 100;
       return `<div class="comparison-row"><span class="prob-label">${Math.round(probability * 100)}%</span><div class="comparison-bar"><span style="width:${percent}%"></span></div><span class="chance">${formatPercentValue(percent)}</span></div>`;
     }).join('');
@@ -211,13 +284,56 @@
   }
 
   function handlePuzzleClick(event) {
-    const button = event.target.closest('[data-action="delete-puzzle"]');
+    const button = event.target.closest('[data-action]');
     if (!button) return;
+    const action = button.dataset.action;
+    if (action === 'start-rename') startRename(button.dataset.id);
+    else if (action === 'save-rename') saveRename(button.dataset.id);
+    else if (action === 'cancel-rename') cancelRename();
+    else if (action === 'delete-puzzle') deletePuzzle(button.dataset.id);
+  }
+
+  function handlePuzzleInput(event) {
+    if (!event.target.classList.contains('puzzle-rename-input')) return;
+    state.renameDraft = event.target.value;
+  }
+
+  function handlePuzzleKeydown(event) {
+    if (!event.target.classList.contains('puzzle-rename-input')) return;
+    if (event.key === 'Enter') { event.preventDefault(); saveRename(event.target.dataset.id); }
+    else if (event.key === 'Escape') { event.preventDefault(); cancelRename(); }
+  }
+
+  function deletePuzzle(id) {
     if (state.basePuzzles.length <= 1) { window.alert('Keep at least one puzzle in the tracker.'); return; }
-    const puzzle = state.basePuzzles.find((item) => item.id === button.dataset.id);
+    const puzzle = state.basePuzzles.find((item) => item.id === id);
     if (!puzzle || !window.confirm(`Remove ${puzzle.name}? Its recorded progress will be removed.`)) return;
-    state.basePuzzles = state.basePuzzles.filter((item) => item.id !== puzzle.id);
+    state.basePuzzles = state.basePuzzles.filter((item) => item.id !== id);
+    if (state.renamingId === id) { state.renamingId = null; state.renameDraft = ''; state.renameError = ''; }
     refresh();
+  }
+
+  function startRename(id) {
+    const puzzle = state.basePuzzles.find((item) => item.id === id);
+    if (!puzzle) return;
+    state.renamingId = id; state.renameDraft = puzzle.name; state.renameError = '';
+    render();
+    focusRenameInput();
+  }
+
+  function saveRename(id) {
+    const puzzle = state.basePuzzles.find((item) => item.id === id);
+    if (!puzzle) return;
+    const name = String(state.renameDraft || '').trim().slice(0, 60);
+    if (!name) { state.renameError = 'Enter a name before saving.'; render(); focusRenameInput(); return; }
+    puzzle.name = name;
+    state.renamingId = null; state.renameDraft = ''; state.renameError = '';
+    refresh();
+  }
+
+  function cancelRename() {
+    state.renamingId = null; state.renameDraft = ''; state.renameError = '';
+    render();
   }
 
   function addPuzzle() {
@@ -240,20 +356,27 @@
     const editedRecord = state.editingDate ? state.dailyRecords.find((record) => record.date === state.editingDate) : null;
     if (existing && existing !== editedRecord) { setDailyHint('That date already has a report. Choose Edit in the table to correct it.', true); return; }
     const record = { date, lessons, duplicates, normalNew: lessons - duplicates, guaranteedNew: 0, totalNew: lessons - duplicates };
-    if (editedRecord) Object.assign(editedRecord, record); else if (existing) Object.assign(existing, record); else state.dailyRecords.push(record);
+    if (editedRecord) Object.assign(editedRecord, record); else if (existing) Object.assign(existing, record); else state.dailyRecords.push({ ...record, assignments: [] });
     state.editingDate = null;
+    state.assigningDate = date;
     els.reportDate.value = localDateString();
     els.reportLessons.value = '';
     els.reportDuplicates.value = '';
     els.dailySubmit.textContent = 'Save report';
     els.cancelEditBtn.classList.add('hidden');
-    setDailyHint('Report saved. Dependent rewards and puzzle progress were recalculated.', false);
     refresh();
+    const saved = state.derived.recordViews.find((view) => view.date === date);
+    const earned = saved ? saved.totalNew : 0;
+    if (!earned) { state.assigningDate = null; render(); }
+    setDailyHint(earned ? `Report saved. ${earned} new piece${earned === 1 ? '' : 's'} waiting for assignment below.` : 'Report saved. Dependent rewards and puzzle progress were recalculated.', false);
+    if (earned) scrollToAssignment();
   }
 
   function handleHistoryClick(event) {
-    const button = event.target.closest('[data-action="edit-record"]');
+    const button = event.target.closest('[data-action]');
     if (!button) return;
+    if (button.dataset.action === 'assign-record') { state.assigningDate = button.dataset.date; render(); scrollToAssignment(); return; }
+    if (button.dataset.action !== 'edit-record') return;
     const record = state.dailyRecords.find((item) => item.date === button.dataset.date);
     if (!record) return;
     state.editingDate = record.date;
@@ -281,6 +404,68 @@
     els.dailyHint.style.color = isError ? 'var(--red)' : '';
   }
 
+  function resetUiState() {
+    state.editingDate = null;
+    state.assigningDate = null;
+    state.renamingId = null;
+    state.renameDraft = '';
+    state.renameError = '';
+  }
+
+  function targetForPuzzle(puzzle) { return Math.max(state.settings.piecesPerPuzzle, puzzle.pieces); }
+  function puzzleName(id) { const puzzle = state.derived.puzzles.find((item) => item.id === id); return puzzle ? puzzle.name : 'Removed puzzle'; }
+  function scrollToAssignment() { if (els.assignmentPanel.scrollIntoView) els.assignmentPanel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  function focusRenameInput() {
+    const input = els.puzzleList.querySelector ? els.puzzleList.querySelector('.puzzle-rename-input') : null;
+    if (!input) return;
+    input.focus();
+    if (input.select) input.select();
+  }
+
+  function handleAssignmentClick(event) {
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+    const action = button.dataset.action;
+    const date = button.dataset.date;
+    if (action === 'assign-slot') setAssignment(date, toInt(button.dataset.slot, -1), button.dataset.puzzleId);
+    else if (action === 'unassign-slot') setAssignment(date, toInt(button.dataset.slot, -1), null);
+    else if (action === 'auto-assign') autoAssignRecord(date);
+    else if (action === 'close-assign') { state.assigningDate = null; render(); }
+  }
+
+  function setAssignment(date, slotIndex, puzzleId) {
+    const view = state.derived.recordViews.find((item) => item.date === date);
+    const record = state.dailyRecords.find((item) => item.date === date);
+    if (!view || !record || slotIndex < 0 || slotIndex >= view.slots.length) return;
+    if (puzzleId != null) {
+      const option = view.slots[slotIndex].options.find((item) => item.id === puzzleId);
+      if (!option || option.full) return;
+    }
+    if (!Array.isArray(record.assignments)) record.assignments = [];
+    while (record.assignments.length <= slotIndex) record.assignments.push(null);
+    record.assignments[slotIndex] = puzzleId;
+    refresh();
+  }
+
+  function autoAssignRecord(date) {
+    const view = state.derived.recordViews.find((item) => item.date === date);
+    const record = state.dailyRecords.find((item) => item.date === date);
+    if (!view || !record) return;
+    if (!Array.isArray(record.assignments)) record.assignments = [];
+    const used = {};
+    let changed = false;
+    for (const slot of view.slots) {
+      if (slot.applied) continue;
+      const option = slot.options.find((item) => !item.full && item.remaining - (used[item.id] || 0) > 0);
+      if (!option) continue;
+      while (record.assignments.length <= slot.index) record.assignments.push(null);
+      record.assignments[slot.index] = option.id;
+      used[option.id] = (used[option.id] || 0) + 1;
+      changed = true;
+    }
+    if (changed) refresh();
+  }
+
   function exportJson() {
     const payload = {
       app: 'Puzzle Journey Tracker', version: 1, exportedAt: new Date().toISOString(),
@@ -305,7 +490,7 @@
         const normalized = normalizeState(imported);
         if (!window.confirm('Import this tracker backup? Your current local data will be replaced.')) return;
         Object.assign(state, normalized);
-        state.editingDate = null;
+        resetUiState();
         els.reportDate.value = localDateString();
         els.reportLessons.value = '';
         els.reportDuplicates.value = '';
@@ -325,7 +510,7 @@
     const fresh = defaultState();
     Object.keys(state).forEach((key) => delete state[key]);
     Object.assign(state, fresh);
-    state.editingDate = null;
+    resetUiState();
     els.reportDate.value = localDateString();
     els.reportLessons.value = '';
     els.reportDuplicates.value = '';
@@ -335,51 +520,69 @@
   }
 
   function recompute() {
-    let puzzles = clone(state.basePuzzles);
-    let duplicateInventory = state.baseDuplicateInventory;
-    const records = [...state.dailyRecords].sort((a, b) => a.date.localeCompare(b.date));
+    const result = replayRecords(state.basePuzzles, state.baseDuplicateInventory, state.dailyRecords, state.settings, false);
+    state.dailyRecords = result.records;
+    const puzzles = result.puzzles;
+    const requiredPieces = puzzles.reduce((sum, puzzle) => sum + targetForPuzzle(puzzle), 0);
+    const completedPieces = puzzles.reduce((sum, puzzle) => sum + Math.min(puzzle.pieces, targetForPuzzle(puzzle)), 0);
+    const completedPuzzles = puzzles.filter((puzzle) => puzzle.pieces >= targetForPuzzle(puzzle)).length;
+    const pendingPieces = result.views.reduce((sum, view) => sum + view.pendingNew, 0);
+    return { puzzles, duplicateInventory: result.duplicateInventory, requiredPieces, completedPieces, remainingPieces: Math.max(0, requiredPieces - completedPieces), completedPuzzles, incompletePuzzles: puzzles.length - completedPuzzles, pendingPieces, recordViews: result.views };
+  }
+
+  // Replays daily records in date order. Each earned piece is one slot; a slot is applied
+  // only when it has an assignment and that puzzle still has room, otherwise it stays pending.
+  function replayRecords(basePuzzles, baseInventory, records, settings, migrateLegacy) {
+    const puzzles = clone(basePuzzles);
+    const targetFor = (puzzle) => Math.max(settings.piecesPerPuzzle, puzzle.pieces);
+    let duplicateInventory = baseInventory;
     const recalculated = [];
-    for (const source of records) {
+    const views = [];
+    for (const source of [...records].sort((a, b) => a.date.localeCompare(b.date))) {
       const lessons = Math.max(0, toInt(source.lessons, 0));
       const duplicates = Math.min(lessons, Math.max(0, toInt(source.duplicates, 0)));
       const normalNew = lessons - duplicates;
       duplicateInventory += duplicates;
-      const guaranteedNew = Math.floor(duplicateInventory / state.settings.duplicateThreshold);
-      duplicateInventory %= state.settings.duplicateThreshold;
-      applyNewPieces(puzzles, normalNew + guaranteedNew);
-      recalculated.push({ date: source.date, lessons, duplicates, normalNew, guaranteedNew, totalNew: normalNew + guaranteedNew });
+      const guaranteedNew = Math.floor(duplicateInventory / settings.duplicateThreshold);
+      duplicateInventory %= settings.duplicateThreshold;
+      const totalNew = normalNew + guaranteedNew;
+      const legacy = !Array.isArray(source.assignments);
+      const assignments = legacy ? [] : source.assignments.map((value) => (value == null ? null : String(value)));
+      const slots = [];
+      let appliedNew = 0;
+      for (let index = 0; index < totalNew; index++) {
+        const options = puzzles.map((puzzle) => {
+          const target = targetFor(puzzle);
+          return { id: puzzle.id, name: puzzle.name, pieces: puzzle.pieces, target, remaining: Math.max(0, target - puzzle.pieces), full: puzzle.pieces >= target };
+        });
+        let requestedId = legacy ? null : assignments[index] ?? null;
+        if (legacy && migrateLegacy) { const open = options.find((option) => !option.full); requestedId = open ? open.id : null; assignments[index] = requestedId; }
+        const puzzle = requestedId ? puzzles.find((item) => item.id === requestedId) : null;
+        const applied = Boolean(puzzle && puzzle.pieces < targetFor(puzzle));
+        if (applied) { puzzle.pieces += 1; appliedNew += 1; }
+        slots.push({ index, kind: index < normalNew ? 'normal' : 'guaranteed', puzzleId: requestedId, applied, blocked: applied || !requestedId ? null : (puzzle ? 'full' : 'missing'), after: applied ? { pieces: puzzle.pieces, target: targetFor(puzzle) } : null, options });
+      }
+      const record = { date: source.date, lessons, duplicates, normalNew, guaranteedNew, totalNew, appliedNew, pendingNew: totalNew - appliedNew, assignments };
+      recalculated.push(record);
+      views.push({ ...record, slots });
     }
-    state.dailyRecords = recalculated;
-    const targetFor = (puzzle) => Math.max(state.settings.piecesPerPuzzle, puzzle.pieces);
-    const requiredPieces = puzzles.reduce((sum, puzzle) => sum + targetFor(puzzle), 0);
-    const completedPieces = puzzles.reduce((sum, puzzle) => sum + Math.min(puzzle.pieces, targetFor(puzzle)), 0);
-    const completedPuzzles = puzzles.filter((puzzle) => puzzle.pieces >= targetFor(puzzle)).length;
-    return { puzzles, duplicateInventory, requiredPieces, completedPieces, remainingPieces: Math.max(0, requiredPieces - completedPieces), completedPuzzles, incompletePuzzles: puzzles.length - completedPuzzles };
+    return { puzzles, duplicateInventory, records: recalculated, views };
   }
 
-  function applyNewPieces(puzzles, count) {
-    let remaining = Math.max(0, count);
-    for (const puzzle of puzzles) {
-      const target = Math.max(state.settings.piecesPerPuzzle, puzzle.pieces);
-      const add = Math.min(remaining, Math.max(0, target - puzzle.pieces));
-      puzzle.pieces += add;
-      remaining -= add;
-      if (remaining <= 0) break;
-    }
-  }
-
-  function calculateModel(n, probability, inventory, remainingPieces, threshold) {
+  function calculateModel(n, probability, inventory, remainingPieces, threshold, pendingPieces = 0) {
     n = Math.max(0, Math.floor(Number(n) || 0));
     probability = Math.min(1, Math.max(0, Number(probability) || 0));
     inventory = Math.max(0, Math.floor(Number(inventory) || 0));
     remainingPieces = Math.max(0, Math.floor(Number(remainingPieces) || 0));
     threshold = Math.max(1, Math.floor(Number(threshold) || 1));
+    // Pending pieces are already earned, so they reduce the need once and are never counted as future rewards.
+    const need = Math.max(0, remainingPieces - Math.max(0, Math.floor(Number(pendingPieces) || 0)));
     const probabilities = binomialProbabilities(n, probability);
     const scenarios = probabilities.map((prob, duplicates) => {
       const normalNew = n - duplicates;
       const guaranteedNew = Math.floor((inventory + duplicates) / threshold);
       const totalNew = normalNew + guaranteedNew;
-      const remaining = Math.max(0, remainingPieces - totalNew);
+      const remaining = Math.max(0, need - totalNew);
       return { duplicates, probability: prob, normalNew, guaranteedNew, totalNew, remainingPieces: remaining, success: remaining === 0 };
     });
     const completionProbability = scenarios.reduce((sum, row) => sum + (row.success ? row.probability : 0), 0);
@@ -387,7 +590,7 @@
     const expectedRemainingPieces = scenarios.reduce((sum, row) => sum + row.probability * row.remainingPieces, 0);
     let mostLikely = 0;
     for (const row of scenarios) if (row.probability > scenarios[mostLikely].probability) mostLikely = row.duplicates;
-    return { scenarios, completionProbability: Math.min(1, Math.max(0, completionProbability)), expectedNewPieces, expectedRemainingPieces, mostLikely };
+    return { scenarios, need, completionProbability: Math.min(1, Math.max(0, completionProbability)), expectedNewPieces, expectedRemainingPieces, mostLikely };
   }
 
   function binomialProbabilities(n, p) {
@@ -432,16 +635,25 @@
     settings.duplicateThreshold = toInt(settings.duplicateThreshold, DEFAULT_SETTINGS.duplicateThreshold, 1, 1000000);
     settings.duplicateProbability = toFloat(settings.duplicateProbability, DEFAULT_SETTINGS.duplicateProbability, 0, 1);
     const sourcePuzzles = Array.isArray(raw && raw.basePuzzles) ? raw.basePuzzles : DEFAULT_PUZZLES;
-    const basePuzzles = sourcePuzzles.map((puzzle, index) => ({ id: String(puzzle.id || `puzzle-${index + 1}`), name: String(puzzle.name || `Puzzle ${index + 1}`).slice(0, 60), pieces: toInt(puzzle.pieces, 0, 0, 100000000) }));
+    const basePuzzles = sourcePuzzles.map((puzzle, index) => { const name = String(puzzle.name || '').trim().slice(0, 60); return { id: String(puzzle.id || `puzzle-${index + 1}`), name: name || `Puzzle ${index + 1}`, pieces: toInt(puzzle.pieces, 0, 0, 100000000) }; });
     if (!basePuzzles.length) basePuzzles.push({ id: 'puzzle-a', name: 'Puzzle A', pieces: 0 });
-    const dailyRecords = Array.isArray(raw && raw.dailyRecords) ? raw.dailyRecords.filter((record) => record && /^\d{4}-\d{2}-\d{2}$/.test(record.date)).map((record) => ({ date: record.date, lessons: toInt(record.lessons, 0, 0, 1000000), duplicates: toInt(record.duplicates, 0, 0, 1000000), normalNew: 0, guaranteedNew: 0, totalNew: 0 })) : [];
-    const uniqueRecords = [...new Map(dailyRecords.map((record) => [record.date, record])).values()];
+    const knownIds = new Set(basePuzzles.map((puzzle) => puzzle.id));
+    const sourceRecords = Array.isArray(raw && raw.dailyRecords) ? raw.dailyRecords.filter((record) => record && /^\d{4}-\d{2}-\d{2}$/.test(record.date)) : [];
+    const dailyRecords = [...new Map(sourceRecords.map((record) => [record.date, record])).values()].map((record) => ({
+      date: record.date, lessons: toInt(record.lessons, 0, 0, 1000000), duplicates: toInt(record.duplicates, 0, 0, 1000000),
+      normalNew: 0, guaranteedNew: 0, totalNew: 0, appliedNew: 0, pendingNew: 0,
+      // Records saved before manual assignment have no `assignments`; replayRecords fills them in
+      // with the old top-to-bottom behaviour so existing progress is preserved.
+      assignments: Array.isArray(record.assignments) ? record.assignments.map((value) => (value != null && knownIds.has(String(value)) ? String(value) : null)) : null
+    }));
+    const baseDuplicateInventory = toInt(raw && raw.baseDuplicateInventory, 3, 0, 100000000);
+    const migrated = replayRecords(basePuzzles, baseDuplicateInventory, dailyRecords, settings, true);
     const projection = raw && raw.projection ? {
       probability: toFloat(raw.projection.probability, settings.duplicateProbability, 0, 1),
       lessonsPerDay: toInt(raw.projection.lessonsPerDay, settings.maxLessonsPerDay, 0, 1000), days: toInt(raw.projection.days, settings.remainingDays, 0, 3650),
       inventory: toInt(raw.projection.inventory, 0, 0, 100000000), remainingPieces: toInt(raw.projection.remainingPieces, 0, 0, 100000000)
     } : null;
-    return { settings, basePuzzles, baseDuplicateInventory: toInt(raw && raw.baseDuplicateInventory, 3, 0, 100000000), dailyRecords: uniqueRecords, projection, derived: null };
+    return { settings, basePuzzles, baseDuplicateInventory, dailyRecords: migrated.records, projection, derived: null };
   }
 
   function persist() {
