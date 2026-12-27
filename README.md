@@ -19,10 +19,9 @@ Progress is stored automatically in the browser's `localStorage` for this site. 
 
 ## Use the tracker
 
-- Edit the number in any puzzle row to change its baseline progress. Add or remove puzzles as needed.
-- Rename any puzzle with the pencil beside its name, then save or cancel. Names are display-only: progress, calculations, and history stay tied to the puzzle's internal ID.
+- Edit the number in any puzzle row to change its baseline progress. Add or remove puzzles as needed. Use the pencil icon beside a puzzle name to rename it; names are display-only and never change progress or history.
+- Every new piece (normal or duplicate-converted) is pending until you place it. Use **Piece assignment** to put each pending piece on an incomplete puzzle. Completed puzzles cannot be selected. Pieces you do not place stay pending across refreshes, and **Unassign** returns a placed piece to pending.
 - Enter one daily report per local calendar date. A report records lessons and duplicate rewards; normal rewards and duplicate conversions are recalculated in date order. Use **Edit** to correct a report.
-- Assign earned pieces in **Piece assignment**. Every new piece from a report (normal or guaranteed) starts as pending and appears with its own selector; pick an incomplete puzzle, or leave it pending and assign it later. Completed puzzles are disabled, several pieces can go to the same puzzle while it has room, and pending pieces survive a refresh. **Auto-assign pending** fills the remaining pieces top to bottom if you want the quickest option.
 - Change event rules in **Event settings**. Existing progress and daily history are retained while derived calculations update.
 - Use **What-if simulator** to test another probability, lesson schedule, duplicate inventory, or pieces-needed target. A live projection is marked in the dashboard and does not rewrite tracker progress or history. Select **Use tracker values** to leave simulation mode.
 - The scenario table uses the binomial distribution and includes each possible duplicate count for the current number of lesson opportunities. The simulator handles 0% and 100% duplicate probabilities deterministically.
@@ -37,9 +36,7 @@ For each outcome, normal new rewards are `n - k`. Guaranteed new pieces are:
 
 `floor((current duplicate inventory + k) / duplicate conversion threshold)`
 
-The completion probability is the sum of the probabilities for all outcomes where normal plus guaranteed new pieces meet the remaining-piece target. The model uses normalized binomial probabilities calculated from logarithmic recurrence, not random simulation. Pending unassigned pieces reduce the pieces still needed exactly once and are never counted as future rewards, so placing a pending piece does not change the odds. New pieces never push a puzzle above its target; a piece whose chosen puzzle is already full stays pending.
-
-Saved data from before manual assignment is migrated automatically: existing reports are replayed with the previous top-to-bottom fill so no recorded progress is lost.
+The completion probability is the sum of the probabilities for all outcomes where normal plus guaranteed new pieces meet the remaining-piece target. The model uses normalized binomial probabilities calculated from logarithmic recurrence, not random simulation. Pending pieces are already obtained, so they reduce the pieces still needed by the calculator exactly once; they count toward puzzle progress and completion only after they are placed on a puzzle, and placed pieces never push a puzzle above its target.
 
 ## Deploy free with GitHub Pages
 
