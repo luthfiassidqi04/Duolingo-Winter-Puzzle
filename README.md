@@ -23,7 +23,8 @@ Progress is stored automatically in the browser's `localStorage` for this site. 
 - Every new piece (normal or duplicate-converted) is pending until you place it. Use **Piece assignment** to put each pending piece on an incomplete puzzle. Completed puzzles cannot be selected. Pieces you do not place stay pending across refreshes, and **Unassign** returns a placed piece to pending.
 - Enter one daily report per local calendar date. A report records lessons and duplicate rewards; normal rewards and duplicate conversions are recalculated in date order. Use **Edit** to correct a report.
 - Change event rules in **Event settings**. Existing progress and daily history are retained while derived calculations update.
-- Use **What-if simulator** to test another probability, lesson schedule, duplicate inventory, or pieces-needed target. A live projection is marked in the dashboard and does not rewrite tracker progress or history. Select **Use tracker values** to leave simulation mode.
+- The dashboard always shows actual tracker values. Use the pencil icon beside **Duplicate inventory** to correct your real carried duplicate count (0 up to one below the conversion threshold); the change is saved locally, updates the progress toward the next guaranteed piece and completion odds, and applies to later daily reports.
+- Use **What-if simulator** to test another probability, lesson schedule, duplicate inventory, or pieces-needed target. Simulator inputs are stored separately from actual data and only change the simulated scenario, comparison, and projection results; they never alter the dashboard, real duplicate inventory, recorded progress, or daily history. Select **Use tracker values** to leave simulation mode.
 - The scenario table uses the binomial distribution and includes each possible duplicate count for the current number of lesson opportunities. The simulator handles 0% and 100% duplicate probabilities deterministically.
 
 ## Mathematical model

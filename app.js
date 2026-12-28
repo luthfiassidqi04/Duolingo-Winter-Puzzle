@@ -2,7 +2,7 @@
   'use strict';
 
   const STORAGE_KEY = 'puzzle-journey-tracker-v1';
-  const DATA_VERSION = 2;
+  const DATA_VERSION = 3;
   const PENCIL_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
   const DEFAULT_PUZZLES = [
     { id: 'puzzle-a', name: 'Puzzle A', pieces: 6 },
@@ -23,6 +23,7 @@
   state.editingDate = null;
   state.derived = recompute();
   let renamingId = null;
+  let editingInventory = false;
 
   const $ = (id) => document.getElementById(id);
   const els = {
@@ -35,7 +36,9 @@
     reportDate: $('reportDate'), reportLessons: $('reportLessons'), reportDuplicates: $('reportDuplicates'), eventDuration: $('eventDuration'), remainingDays: $('remainingDays'),
     lessonsPerDay: $('lessonsPerDay'), piecesPerPuzzle: $('piecesPerPuzzle'), duplicateThreshold: $('duplicateThreshold'), duplicateProbability: $('duplicateProbability'), duplicateProbabilityValue: $('duplicateProbabilityValue'),
     simProbability: $('simProbability'), simProbabilityValue: $('simProbabilityValue'), simLessonsPerDay: $('simLessonsPerDay'), simDays: $('simDays'), simInventory: $('simInventory'), simRemainingPieces: $('simRemainingPieces'),
-    pendingPieces: $('pendingPieces'), pendingChip: $('pendingChip'), assignmentIntro: $('assignmentIntro'), assignmentList: $('assignmentList')
+    pendingPieces: $('pendingPieces'), pendingChip: $('pendingChip'), assignmentIntro: $('assignmentIntro'), assignmentList: $('assignmentList'),
+    inventoryValueRow: $('inventoryValueRow'), editInventoryBtn: $('editInventoryBtn'), inventoryEditForm: $('inventoryEditForm'), inventoryEditInput: $('inventoryEditInput'),
+    inventoryEditCancel: $('inventoryEditCancel'), inventoryEditHint: $('inventoryEditHint'), expectedCompletionProbability: $('expectedCompletionProbability')
   };
 
   initialize();
@@ -55,6 +58,12 @@
     $('dailyForm').addEventListener('submit', saveDailyReport);
     els.cancelEditBtn.addEventListener('click', cancelEdit);
     $('resetSimulationBtn').addEventListener('click', () => { state.projection = null; refresh(); });
+    els.editInventoryBtn.addEventListener('click', startInventoryEdit);
+    els.inventoryEditForm.addEventListener('submit', saveInventoryEdit);
+    els.inventoryEditCancel.addEventListener('click', cancelInventoryEdit);
+    els.inventoryEditInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') { event.preventDefault(); cancelInventoryEdit(); }
+    });
 
     const settingInputs = [els.eventDuration, els.remainingDays, els.lessonsPerDay, els.piecesPerPuzzle, els.duplicateThreshold, els.duplicateProbability];
     settingInputs.forEach((input) => input.addEventListener('input', updateSettingsFromForm));
@@ -89,10 +98,12 @@
 
   function renderDashboard() {
     const d = state.derived;
-    const projection = getProjectionInputs();
+    // The dashboard always reflects real tracker data; the What-If simulator only drives simulated panels.
+    const actual = getActualInputs();
     const actualPercent = d.requiredPieces ? (d.completedPieces / d.requiredPieces) * 100 : 100;
-    const opportunities = projection.days * projection.lessonsPerDay;
-    const model = calculateModel(opportunities, projection.probability, projection.inventory, projection.remainingPieces, state.settings.duplicateThreshold);
+    const opportunities = actual.days * actual.lessonsPerDay;
+    const threshold = state.settings.duplicateThreshold;
+    const model = calculateModel(opportunities, actual.probability, actual.inventory, actual.remainingPieces, threshold);
     els.completionPercent.textContent = formatPercentValue(actualPercent, 0);
     els.overallProgress.style.width = `${Math.min(100, actualPercent)}%`;
     els.completedPieces.textContent = `${formatNumber(d.completedPieces)} of ${formatNumber(d.requiredPieces)} pieces`;
@@ -100,17 +111,68 @@
     els.pendingPieces.textContent = d.pendingPieces ? `${formatNumber(d.pendingPieces)} pending · not yet placed on a puzzle` : '';
     els.pendingPieces.classList.toggle('hidden', !d.pendingPieces);
     els.probabilityPercent.textContent = formatPercent(model.completionProbability);
-    els.probabilityCaption.textContent = state.projection ? 'What-if projection is active' : (d.pendingPieces ? 'Tracker values · pending counted once' : 'Based on current tracker values');
+    els.probabilityCaption.textContent = d.pendingPieces ? 'Tracker values · pending counted once' : 'Based on current tracker values';
     els.mostLikelyDuplicates.textContent = `${formatNumber(model.mostLikely)} duplicate${model.mostLikely === 1 ? '' : 's'}`;
     els.lessonOpportunities.textContent = formatNumber(opportunities);
-    els.lessonOpportunityDetail.textContent = `${formatNumber(projection.days)} days × ${formatNumber(projection.lessonsPerDay)}/day`;
+    els.lessonOpportunityDetail.textContent = `${formatNumber(actual.days)} days × ${formatNumber(actual.lessonsPerDay)}/day`;
     els.puzzleCount.textContent = `${d.completedPuzzles} / ${state.basePuzzles.length}`;
     els.puzzleCountDetail.textContent = `${d.incompletePuzzles} incomplete`;
-    els.duplicateInventory.textContent = formatNumber(projection.inventory);
-    const threshold = state.settings.duplicateThreshold;
-    els.duplicateProgressText.textContent = `${formatNumber(projection.inventory % threshold)} of ${formatNumber(threshold)} to guarantee`;
-    els.daysRemaining.textContent = formatNumber(projection.days);
+    els.duplicateInventory.textContent = formatNumber(d.duplicateInventory);
+    els.duplicateProgressText.textContent = `${formatNumber(d.duplicateInventory % threshold)} of ${formatNumber(threshold)} to guarantee`;
+    els.daysRemaining.textContent = formatNumber(actual.days);
     els.eventDurationDetail.textContent = `of ${formatNumber(state.settings.eventDurationDays)}-day event`;
+    renderInventoryEditor();
+  }
+
+  function renderInventoryEditor() {
+    const max = Math.max(0, state.settings.duplicateThreshold - 1);
+    els.inventoryEditInput.max = String(max);
+    els.inventoryValueRow.classList.toggle('hidden', editingInventory);
+    els.inventoryEditForm.classList.toggle('hidden', !editingInventory);
+    if (!editingInventory) {
+      els.inventoryEditHint.textContent = '';
+      els.inventoryEditHint.classList.add('hidden');
+    }
+  }
+
+  function startInventoryEdit() {
+    editingInventory = true;
+    const d = state.derived;
+    els.inventoryEditInput.value = d.duplicateInventory;
+    els.inventoryEditHint.textContent = '';
+    els.inventoryEditHint.classList.add('hidden');
+    renderInventoryEditor();
+    els.inventoryEditInput.focus();
+    els.inventoryEditInput.select();
+  }
+
+  function cancelInventoryEdit() {
+    editingInventory = false;
+    renderInventoryEditor();
+    renderDashboard();
+  }
+
+  function saveInventoryEdit(event) {
+    event.preventDefault();
+    const threshold = state.settings.duplicateThreshold;
+    const max = Math.max(0, threshold - 1);
+    const raw = String(els.inventoryEditInput.value).trim();
+    const value = Number(raw);
+    const fail = (message) => {
+      els.inventoryEditHint.textContent = message;
+      els.inventoryEditHint.classList.remove('hidden');
+      els.inventoryEditInput.focus();
+    };
+    if (raw === '' || !Number.isFinite(value) || !Number.isInteger(value)) return fail('Enter a whole number for the duplicate inventory.');
+    if (value < 0) return fail('Duplicate inventory cannot be negative.');
+    if (value > max) return fail(`Enter a value from 0 to ${max}. Reaching ${threshold} converts into a guaranteed piece through daily reports.`);
+    const records = [...state.dailyRecords].sort((a, b) => a.date.localeCompare(b.date));
+    const afterDate = records.length ? records[records.length - 1].date : null;
+    const existing = state.inventoryOverrides.find((item) => item.afterDate === afterDate);
+    if (existing) existing.value = value;
+    else state.inventoryOverrides.push({ afterDate, value });
+    editingInventory = false;
+    refresh();
   }
 
   function renderPuzzles() {
@@ -167,6 +229,7 @@
       <div class="summary-item"><span>Most likely outcome</span><strong>${formatNumber(model.mostLikely)} duplicates</strong></div>
       <div class="summary-item"><span>Expected new pieces</span><strong>${formatDecimal(model.expectedNewPieces)}</strong></div>
       <div class="summary-item"><span>Expected pieces remaining</span><strong>${formatDecimal(model.expectedRemainingPieces)}</strong></div>`;
+    els.expectedCompletionProbability.textContent = formatPercent(model.completionProbability);
     els.expectedNewPieces.textContent = formatDecimal(model.expectedNewPieces);
     els.expectedRemainingPieces.textContent = formatDecimal(model.expectedRemainingPieces);
     const maxRows = 250;
@@ -405,7 +468,7 @@
     const payload = {
       app: 'Puzzle Journey Tracker', version: DATA_VERSION, exportedAt: new Date().toISOString(),
       settings: state.settings, basePuzzles: state.basePuzzles, duplicateInventory: state.baseDuplicateInventory,
-      dailyRecords: state.dailyRecords, projection: state.projection
+      dailyRecords: state.dailyRecords, projection: state.projection, inventoryOverrides: state.inventoryOverrides
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -427,6 +490,7 @@
         Object.assign(state, normalized);
         state.editingDate = null;
         renamingId = null;
+        editingInventory = false;
         els.reportDate.value = localDateString();
         els.reportLessons.value = '';
         els.reportDuplicates.value = '';
@@ -448,6 +512,7 @@
     Object.assign(state, fresh);
     state.editingDate = null;
     renamingId = null;
+    editingInventory = false;
     els.reportDate.value = localDateString();
     els.reportLessons.value = '';
     els.reportDuplicates.value = '';
@@ -459,17 +524,32 @@
   function recompute() {
     const puzzles = clone(state.basePuzzles);
     const byId = new Map(puzzles.map((puzzle) => [puzzle.id, puzzle]));
+    const threshold = state.settings.duplicateThreshold;
     let duplicateInventory = state.baseDuplicateInventory;
+    // Manual edits are anchored after a report date (or before all reports) so earlier report
+    // conversions stay intact while the carried inventory and later reports start from the edit.
+    const overrides = normalizeOverrides(state.inventoryOverrides).sort((a, b) => {
+      const left = a.afterDate || '';
+      const right = b.afterDate || '';
+      return left.localeCompare(right);
+    });
+    let overrideIndex = 0;
+    const applyNextOverride = () => {
+      duplicateInventory = Math.max(0, toInt(overrides[overrideIndex].value, 0, 0, 100000000)) % threshold;
+      overrideIndex += 1;
+    };
+    while (overrideIndex < overrides.length && overrides[overrideIndex].afterDate === null) applyNextOverride();
     let pendingPieces = 0;
     const records = [...state.dailyRecords].sort((a, b) => a.date.localeCompare(b.date));
     const recalculated = [];
     for (const source of records) {
+      while (overrideIndex < overrides.length && overrides[overrideIndex].afterDate !== null && source.date > overrides[overrideIndex].afterDate) applyNextOverride();
       const lessons = Math.max(0, toInt(source.lessons, 0));
       const duplicates = Math.min(lessons, Math.max(0, toInt(source.duplicates, 0)));
       const normalNew = lessons - duplicates;
       duplicateInventory += duplicates;
-      const guaranteedNew = Math.floor(duplicateInventory / state.settings.duplicateThreshold);
-      duplicateInventory %= state.settings.duplicateThreshold;
+      const guaranteedNew = Math.floor(duplicateInventory / threshold);
+      duplicateInventory %= threshold;
       const totalNew = normalNew + guaranteedNew;
       // Placements are kept only while their puzzle exists and the report still has that many new pieces.
       const assignments = sanitizeAssignments(source.assignments, byId, totalNew);
@@ -479,6 +559,7 @@
       pendingPieces += pending;
       recalculated.push({ date: source.date, lessons, duplicates, normalNew, guaranteedNew, totalNew, assignments, pending });
     }
+    while (overrideIndex < overrides.length) applyNextOverride();
     state.dailyRecords = recalculated;
     const requiredPieces = puzzles.reduce((sum, puzzle) => sum + targetFor(puzzle), 0);
     const completedPieces = puzzles.reduce((sum, puzzle) => sum + Math.min(puzzle.pieces, targetFor(puzzle)), 0);
@@ -499,6 +580,14 @@
       if (number > 0) result[String(id)] = number;
     }
     return result;
+  }
+
+  function normalizeOverrides(raw) {
+    const source = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? [raw] : []);
+    return source.filter((item) => item && typeof item === 'object').map((item) => ({
+      afterDate: typeof item.afterDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.afterDate) ? item.afterDate : null,
+      value: toInt(item.value, 0, 0, 100000000)
+    }));
   }
 
   function sanitizeAssignments(raw, byId, totalNew) {
@@ -572,14 +661,18 @@
     return weights.map((value) => value / sum);
   }
 
-  function getProjectionInputs() {
+  function getActualInputs() {
     const d = state.derived || recompute();
-    if (state.projection) return { ...state.projection };
     return { probability: state.settings.duplicateProbability, lessonsPerDay: state.settings.maxLessonsPerDay, days: state.settings.remainingDays, inventory: d.duplicateInventory, remainingPieces: netRemaining(d) };
   }
 
+  function getProjectionInputs() {
+    if (state.projection) return { ...state.projection };
+    return getActualInputs();
+  }
+
   function defaultState() {
-    return { settings: { ...DEFAULT_SETTINGS }, basePuzzles: clone(DEFAULT_PUZZLES), baseDuplicateInventory: 3, dailyRecords: [], projection: null };
+    return { settings: { ...DEFAULT_SETTINGS }, basePuzzles: clone(DEFAULT_PUZZLES), baseDuplicateInventory: 3, dailyRecords: [], projection: null, inventoryOverrides: [] };
   }
 
   function loadState() {
@@ -607,14 +700,16 @@
       lessonsPerDay: toInt(raw.projection.lessonsPerDay, settings.maxLessonsPerDay, 0, 1000), days: toInt(raw.projection.days, settings.remainingDays, 0, 3650),
       inventory: toInt(raw.projection.inventory, 0, 0, 100000000), remainingPieces: toInt(raw.projection.remainingPieces, 0, 0, 100000000)
     } : null;
-    const baseDuplicateInventory = toInt(raw && raw.baseDuplicateInventory, 3, 0, 100000000);
-    if (!(raw && raw.version >= DATA_VERSION)) migrateLegacyPlacements(basePuzzles, uniqueRecords, baseDuplicateInventory, settings);
-    return { settings, basePuzzles, baseDuplicateInventory, dailyRecords: uniqueRecords, projection, derived: null };
+    const baseDuplicateInventory = toInt(raw && (raw.baseDuplicateInventory ?? raw.duplicateInventory), 3, 0, 100000000);
+    const rawOverrides = raw && (raw.inventoryOverrides ?? raw.inventoryOverride);
+    const inventoryOverrides = normalizeOverrides(rawOverrides);
+    if (!(raw && raw.version >= 2)) migrateLegacyPlacements(basePuzzles, uniqueRecords, baseDuplicateInventory, settings);
+    return { settings, basePuzzles, baseDuplicateInventory, dailyRecords: uniqueRecords, projection, inventoryOverrides, derived: null };
   }
 
   function persist() {
     try {
-      const serializable = { version: DATA_VERSION, settings: state.settings, basePuzzles: state.basePuzzles, baseDuplicateInventory: state.baseDuplicateInventory, dailyRecords: state.dailyRecords.map((record) => ({ date: record.date, lessons: record.lessons, duplicates: record.duplicates, assignments: record.assignments })), projection: state.projection };
+      const serializable = { version: DATA_VERSION, settings: state.settings, basePuzzles: state.basePuzzles, baseDuplicateInventory: state.baseDuplicateInventory, dailyRecords: state.dailyRecords.map((record) => ({ date: record.date, lessons: record.lessons, duplicates: record.duplicates, assignments: record.assignments })), projection: state.projection, inventoryOverrides: state.inventoryOverrides };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(serializable));
       els.saveStatus.textContent = 'Saved locally';
     } catch (error) { els.saveStatus.textContent = 'Local save unavailable'; }

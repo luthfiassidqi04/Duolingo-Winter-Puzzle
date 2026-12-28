@@ -47,7 +47,19 @@
       </article>
       <article class="card stat-card"><span class="icon-bubble blue">◷</span><p class="label">LESSON OPPORTUNITIES</p><strong id="lessonOpportunities">0</strong><span class="muted" id="lessonOpportunityDetail">0 days × 0/day</span></article>
       <article class="card stat-card"><span class="icon-bubble orange">▣</span><p class="label">PUZZLES FINISHED</p><strong id="puzzleCount">0 / 0</strong><span class="muted" id="puzzleCountDetail">0 incomplete</span></article>
-      <article class="card stat-card"><span class="icon-bubble gold">◇</span><p class="label">DUPLICATE INVENTORY</p><strong id="duplicateInventory">0</strong><span class="muted" id="duplicateProgressText">0 of 0 to guarantee</span></article>
+      <article class="card stat-card"><span class="icon-bubble gold">◇</span><p class="label">DUPLICATE INVENTORY</p>
+        <div class="stat-value-row" id="inventoryValueRow">
+          <strong id="duplicateInventory">0</strong>
+          <button class="icon-button inventory-edit" id="editInventoryBtn" type="button" aria-label="Edit actual duplicate inventory" title="Edit actual duplicate inventory"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4 20h4L19 9l-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+        </div>
+        <form class="inventory-edit-form hidden" id="inventoryEditForm" novalidate>
+          <input id="inventoryEditInput" type="number" min="0" step="1" inputmode="numeric" aria-label="Actual duplicate inventory">
+          <button class="button button-primary button-small" type="submit">Save</button>
+          <button class="button button-ghost button-small" id="inventoryEditCancel" type="button">Cancel</button>
+        </form>
+        <span class="muted" id="duplicateProgressText">0 of 0 to guarantee</span>
+        <p class="form-hint inventory-edit-hint hidden" id="inventoryEditHint" role="alert"></p>
+      </article>
       <article class="card stat-card"><span class="icon-bubble teal">⌛</span><p class="label">DAYS REMAINING</p><strong id="daysRemaining">0</strong><span class="muted" id="eventDurationDetail">of 0-day event</span></article>
     </section>
 
@@ -104,7 +116,7 @@
 
         <section class="panel simulator-panel" aria-labelledby="simulatorTitle">
           <div class="section-heading"><div><p class="eyebrow">WHAT-IF SIMULATOR</p><h2 id="simulatorTitle">Try a projection</h2></div></div>
-          <p class="section-intro">These controls change the live projection without changing recorded puzzle pieces or daily history.</p>
+          <p class="section-intro">These controls only change the simulated results below. Your dashboard, saved progress, daily history, and real duplicate inventory stay unchanged.</p>
           <div class="form-field"><label for="simProbability">Duplicate probability <output id="simProbabilityValue">50%</output></label><input id="simProbability" type="range" min="0" max="100" step="1"></div>
           <div class="sim-grid">
             <div class="form-field"><label for="simLessonsPerDay">Lessons / day</label><input id="simLessonsPerDay" type="number" min="0" max="1000" step="1"></div>
@@ -113,7 +125,7 @@
             <div class="form-field"><label for="simRemainingPieces">Pieces still needed</label><input id="simRemainingPieces" type="number" min="0" max="1000000" step="1"></div>
           </div>
           <button class="button button-ghost full-width" id="resetSimulationBtn" type="button">Use tracker values</button>
-          <div class="projection-callout"><span>Expected new pieces</span><strong id="expectedNewPieces">0</strong><span>Expected pieces remaining</span><strong id="expectedRemainingPieces">0</strong></div>
+          <div class="projection-callout"><span>Finish probability</span><strong id="expectedCompletionProbability">0%</strong><span>Expected new pieces</span><strong id="expectedNewPieces">0</strong><span>Expected pieces remaining</span><strong id="expectedRemainingPieces">0</strong></div>
         </section>
 
         <section class="panel comparison-panel" aria-labelledby="comparisonTitle">

@@ -82,6 +82,12 @@ button:focus-visible, input:focus-visible { outline: 3px solid rgba(66, 168, 107
 .stat-card .icon-bubble { margin-bottom: 15px; }
 .stat-card .label { margin-bottom: 4px; }
 .stat-card strong { font-size: 26px; letter-spacing: -.04em; }
+.stat-value-row { display: flex; align-items: center; gap: 4px; }
+.stat-value-row .icon-button.inventory-edit { width: 24px; height: 24px; margin-top: 2px; }
+.inventory-edit-form { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 2px 0; }
+.inventory-edit-form input { width: 62px; padding: 5px 7px; font-size: 12px; }
+.inventory-edit-form .button { padding: 5px 8px; font-size: 10px; }
+.inventory-edit-hint { color: var(--red); margin-top: 6px; }
 .muted { color: var(--muted); font-size: 11px; margin-top: 3px; }
 
 .content-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, .9fr); gap: 18px; align-items: start; }
